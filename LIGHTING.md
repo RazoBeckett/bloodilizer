@@ -1,0 +1,11 @@
+# Cinematic lighting
+
+The implementation was informed by reading the complete C++ bloom host and its GLSL downsample/upsample passes in [LearnOpenGL's physically based bloom implementation](https://github.com/JoeyDeVries/LearnOpenGL/blob/master/src/8.guest/2022/6.physically_based_bloom/physically_based_bloom.cpp), plus [NVIDIA GPU Gems chapter 16](https://developer.nvidia.com/gpugems/gpugems/part-iii-materials/chapter-16-real-time-approximations-subsurface-scattering).
+
+The key lesson from the C++ host is ordering: retain radiance in a floating-point target, downsample into separate textures, add filtered lower resolutions back into higher resolutions, and apply the display transfer only after composition. This avoids hard geometric halos and preserves highlights. Our original implementation uses four levels starting at quarter resolution and a compact tent filter, rather than copying the reference's six-level 13-tap downsample and Karis-average pipeline. Separate source and destination textures avoid feedback loops. R11G11B10 floating-point targets reduce bandwidth. Bloom is intentionally restrained and responds to pressure.
+
+The surface shader combines wrapped diffuse light, an amber key/backlight, cool cyan fill, a wet specular lobe, and red transmission attenuated by an approximate local thickness. This is an artistic scattering approximation, not measured subsurface transport, shadow mapping, or global illumination. The cell shape and moving membrane remain procedural 3D geometry.
+
+192 GPU-animated motes each have six fading trail samples. Deterministic seeds define helical paths, while plasma speed controls travel speed and trail spacing. Additive Gaussian point sprites are depth-tested against the scene and do not write depth. They contribute to the same HDR bloom as the cells, so they appear integrated rather than drawn over the image. They consume one draw call and no per-frame particle allocations or CPU particle integration.
+
+The existing dynamic-resolution budget remains active. F2 toggles the only overlay, the frame-rate meter. All effects are native OpenGL, called by the Blood application through its C host; no browser or external asset generator is involved.

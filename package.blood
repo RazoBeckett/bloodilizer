@@ -1,0 +1,14 @@
+Package {
+    name: "blodilizer"
+    version: "1.0.0"
+    entry: "blodilizer.main"
+    toolchain: "0.0.23"
+    ffi: Ffi {
+        symbols: ["bio_*", "sin", "cos", "sqrt", "exp"]
+        linux: Link {
+            c_sources: ["native/host.c"]
+            c_flags: ["-O2", "-D_REENTRANT"]
+            libs: ["SDL2", "SDL2_ttf", "GLEW", "GL", "pulse-simple", "pulse", "m", "pthread"]
+        }
+    }
+}

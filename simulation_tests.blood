@@ -1,0 +1,73 @@
+namespace blodilizer
+
+test "audio creates cells and silence empties the stream" {
+    provide { Native } {
+        let w = create()
+        for c in w.cells { assert c.life == 0.0 }
+        for _i in 0..60 { step(mut w, 0.05, 0.6, 0.3, 0.8, 0.0) }
+        let live: u64 = 0
+        for c in w.cells { if c.life > 0.0 { live += 1 } }
+        assert live > 20
+        for _i in 0..20 { step(mut w, 0.05, 0.0, 0.0, 0.0, 0.0) }
+        for c in w.cells { assert c.life == 0.0 }
+        for _i in 0..60 { step(mut w, 0.05, 0.6, 0.3, 0.8, 0.0) }
+        let returned: u64 = 0
+        for c in w.cells { if c.life > 0.0 { returned += 1 } }
+        assert returned > 20
+    }
+}
+
+test "normal audio protects thirty percent of red cells" {
+    let normal: u64 = 0
+    let loud: u64 = 0
+    for i in 0..120 {
+        if can_burst(i, false) { normal += 1 }
+        if can_burst(i, true) { loud += 1 }
+    }
+    assert normal == 84
+    assert loud == 120
+}
+
+test "ruptured cells remain gone after fragment lifetime" {
+    let c = Cell { burst_age: 0.0 }
+    advance_burst(mut c, 0.4)
+    assert c.burst_age == 0.4
+    advance_burst(mut c, 0.6)
+    assert c.burst_age == 0.85
+    advance_burst(mut c, 100.0)
+    assert c.burst_age == 0.85
+    let intact = Cell {}
+    advance_burst(mut intact, 100.0)
+    assert intact.burst_age == -1.0
+}
+
+test "collision scratch storage covers the cell population and grid" {
+    let w = World {}
+    assert w.heads.len() == 18000
+    assert w.next.len() == 180
+    assert w.heads[17999] == -1
+}
+
+test "oxygen affinity rises monotonically and is half saturated near P50" {
+    assert saturation(0.0) == 0.0
+    assert saturation(26.0) == 0.5
+    assert saturation(100.0) > 0.98
+    assert saturation(20.0) < saturation(40.0)
+}
+
+test "clamping prevents unbounded environmental inputs" {
+    assert clamp(-1.0, 0.0, 1.0) == 0.0
+    assert clamp(2.0, 0.0, 1.0) == 1.0
+    assert clamp(0.4, 0.0, 1.0) == 0.4
+}
+
+test "seeded cell distribution is reproducible" {
+    let a = World {}
+    let b = World {}
+    for _i in 0..100 {
+        let x = random(mut a)
+        let y = random(mut b)
+        assert x == y
+        assert x >= 0.0 && x < 1.0
+    }
+}
