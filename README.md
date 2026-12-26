@@ -1,47 +1,62 @@
-# bloodilizer
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bloodilizer-dark.svg">
+    <img alt="Bloodilizer" src="assets/bloodilizer-light.svg" width="520">
+  </picture>
 
-**A native Blood 0.0.23 music visualizer that turns system playback into a living bloodstream.**
+**A native, audio-reactive journey through the living bloodstream.**
 
-Blodilizer listens to the current system output and drives a 3D biological art experience. Red cells move through a vessel, deform under changing flow, and burst into fragments on selected musical hits. Bass and sub-bass propel cells toward the camera. Beat transients create sharp flow surges, tempo shapes the pulse, and separate frequency bands affect pressure, oxygen exchange, vessel light, and particle trails.
+[Run it](#run) · [Controls](#controls) · [Audio response](#audio-response) · [Science and art](#science-and-art)
+</div>
 
-The scene starts empty. Cells and motes appear while playback exceeds the silence gate and fade away when the sound falls below it. The simulation and its audio responses run in Blood. A native C host provides SDL2, OpenGL, font drawing, and PulseAudio-compatible output capture. Audio comes from the output monitor, so no microphone is needed.
+Bloodilizer is a desktop audiovisual experience written in [Blood 0.0.23](https://github.com/anomalyco/blood/tree/v0.0.23). It listens to system playback and turns the music into a microscopic world of deforming red cells, oxygen exchange, immune activity, and glowing vascular flow.
+
+- **A native 3D scene.** Blood simulation with a C host for SDL2, OpenGL, fonts, and system audio capture.
+- **Music shapes the environment.** Bass, transients, tempo, and frequency bands affect forward flow, pressure, lighting, and motion.
+- **A living stream.** Cells enter and fade with audible activity; selected red cells burst on musical hits, leaving room for new ones to arrive.
+- **Designed to explore.** Move through circulation, capillary transit, oxygen exchange, clotting, and immune surveillance.
 
 ## Run
 
-On Linux, install Blood 0.0.23 and the development packages for SDL2, SDL2_ttf, GLEW, OpenGL, and PulseAudio. PipeWire with PulseAudio compatibility works. X11 or XWayland is required by the current OpenGL host.
+Linux with Blood 0.0.23, SDL2, SDL2_ttf, GLEW, OpenGL, and PulseAudio development packages is required. PipeWire with PulseAudio compatibility is supported. The current OpenGL host uses X11 or XWayland.
 
 ```sh
 sh run.sh
 ```
 
-The launcher builds `build/blodilizer` when it is missing or when the Blood source, native host, package manifest, or rhythm analyzer has changed. To build directly, run `blood build -o build/blodilizer`.
+The launcher builds `build/blodilizer` when needed. To build directly:
+
+```sh
+blood build -o build/blodilizer
+./build/blodilizer
+```
 
 ## Controls
 
-- **F3** opens or closes settings. Drag sliders for audio sensitivity, silence gate, cell density, cell size, burst frequency, particle trails, bloom, exposure, vignette, and cell lifetime. These visual settings reset when the app restarts.
+- **F3** opens settings. Adjust audio sensitivity, silence gate, cell density and size, burst frequency, particle trails, bloom, exposure, vignette, and cell lifetime.
 - **F2** toggles the FPS display.
-- **1–5** selects circulation, capillary transit, oxygen exchange, clotting, and immune surveillance.
-- **WASD** moves the camera. **Q/E** move vertically. Right-drag looks around and the scroll wheel changes the lens.
-- **F** toggles fullscreen. **R** resets the camera. **Space** pauses the simulation. **+ / -** adjusts audio sensitivity. **F9** saves a BMP screenshot. **Esc** exits.
+- **1–5** switches between circulation, capillary transit, oxygen exchange, clotting, and immune surveillance.
+- **WASD**, **Q/E** move. Right-drag looks around; the scroll wheel changes the lens.
+- **F** toggles fullscreen, **R** resets the camera, **Space** pauses, **+ / -** adjusts audio sensitivity, **F9** saves a BMP screenshot, and **Esc** exits.
 
-## Audio mapping
+## Audio response
 
-The native audio analyzer uses a windowed FFT, six frequency bands, log-domain spectral flux for transients, and a rolling autocorrelation estimate for tempo. Sub-bass and bass increase forward flow. Attacks produce short surges and traveling disturbances. Low-mid energy drives vessel swirl and platelet activity. Midrange changes oxygen exchange. Upper mids and treble brighten membrane and vessel lighting and animate particles. Beat rate changes the pulse pace. The F3 silence gate controls when new cells arrive and when the stream clears.
+System output is captured through its monitor source; no microphone is needed. A windowed FFT separates the signal into frequency bands, spectral flux detects attacks, and rolling autocorrelation estimates tempo.
 
-At ordinary playback levels, about 70% of red-cell slots can burst. Loud peaks can make every red cell eligible. Bursts are permanent for that cell. Audio brings replacement cells into the stream.
+Sub-bass and bass accelerate cells toward the camera. Percussive attacks add sharp flow surges and traveling disturbances. Low-mid energy swirls plasma and stirs platelet activity; midrange shifts oxygen exchange; upper mids and treble animate membrane light and particle trails. Tempo changes the pulse pace. During silence, the environment clears instead of freezing in a populated state.
 
-## Biological art direction
+## Science and art
 
-Red cells use procedural biconcave meshes with shear and constriction deformation, collisions, and low-flow aggregation. The renderer adds wrapped diffuse light, red transmission, cool fill, floating-point bloom, and depth-tested motes. Platelet activity forms an illustrative fibrin network, while leukocytes follow foreign bodies.
+Red cells use procedural biconcave meshes and illustrative deformation under shear and constriction. The scene connects circulation with oxygen conditions, platelet activity, fibrin growth, and leukocyte pursuit. Lighting uses wrapped diffuse response, red transmission, cool fill, floating-point bloom, and depth-tested motes.
 
-The simulation exaggerates dimensions, cell density, molecular scale, timescales, and audio coupling for visual impact. Its flow, oxygen, immune, and coagulation behavior is not a quantitative biological model or medical software.
+This is an audiovisual artwork, not a quantitative biological model or medical software. It exaggerates cell scale, density, timescale, and the coupling between sound and biology.
 
-## Research and implementation notes
+### References
 
-- Red-cell deformability: [Huisjes et al. 2018](https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2018.00656/full) and [the 2025 review](https://www.mdpi.com/2079-6374/15/9/566).
+- Red-cell deformability: [Huisjes et al. 2018](https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2018.00656/full) and [2025 review](https://www.mdpi.com/2079-6374/15/9/566).
 - Microvascular constriction: [Man et al. 2020](https://pubs.rsc.org/en/content/getauthorversionpdf/d0lc00112k).
-- Real-time wrap lighting and subsurface scattering approximations: [NVIDIA GPU Gems, chapter 16](https://developer.nvidia.com/gpugems/gpugems/part-iii-materials/chapter-16-real-time-approximations-subsurface-scattering).
-- Bloom implementation reference: [LearnOpenGL physically based bloom](https://github.com/JoeyDeVries/LearnOpenGL/tree/master/src/8.guest/2022/6.physically_based_bloom).
-- Tempo tracking combines onset strength and rolling autocorrelation, informed by [librosa beat tracking](https://librosa.org/doc/latest/generated/librosa.beat.beat_track.html). The frequency and onset analysis also draws on ideas studied in [Neurafly](https://github.com/emiliano-go/neurafly), cloned for reference during development.
+- Real-time subsurface scattering approximation: [GPU Gems, chapter 16](https://developer.nvidia.com/gpugems/gpugems/part-iii-materials/chapter-16-real-time-approximations-subsurface-scattering).
+- Bloom: [LearnOpenGL physically based bloom](https://github.com/JoeyDeVries/LearnOpenGL/tree/master/src/8.guest/2022/6.physically_based_bloom).
+- Tempo analysis: [librosa beat tracking](https://librosa.org/doc/latest/generated/librosa.beat.beat_track.html). Audio-analysis ideas were also informed by [Neurafly](https://github.com/emiliano-go/neurafly).
 
-More details are in [LIGHTING.md](LIGHTING.md) and [PERFORMANCE.md](PERFORMANCE.md).
+Implementation notes: [lighting](LIGHTING.md) · [performance](PERFORMANCE.md).
