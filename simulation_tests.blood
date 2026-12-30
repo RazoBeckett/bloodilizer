@@ -1,7 +1,7 @@
 namespace blodilizer
 
 @budget(max_heap_allocs: 0, max_buffer_copies: 0)
-fn budgeted_step(mut w: World, input: Input) {
+priv fn budgeted_step(mut w: World, input: Input) {
     step(mut w, 0.016, input)
 }
 
@@ -79,4 +79,29 @@ test "simulation hot path stays allocation-free" {
     for _i in 0..8 { step(mut w, 0.016, music) }
     budgeted_step(mut w, music)
     assert live_count(w) > 0
+}
+
+test "fast_sin matches std.f64.sin within tolerance" {
+    for i in 0..200 {
+        let x = (i.to_f64() - 100.0) * 0.37
+        let err = std.f64.abs(fast_sin(x) - std.f64.sin(x))
+        assert err < 0.00001
+    }
+}
+
+test "local_radius matches expected constriction profile" {
+    let open_r = local_radius(30.0, 0.0, 15.0)
+    let tight_r = local_radius(30.0, 0.0, 3.4)
+    let far_r = local_radius(120.0, 0.0, 3.4)
+    assert tight_r < open_r - 11.0
+    assert std.f64.abs(far_r - (15.0 + 0.25 * std.f64.sin(18.0))) < 0.0001
+}
+
+test "fast_exp_neg matches std.f64.exp within tolerance" {
+    for i in 0..200 {
+        let x = i.to_f64() * 0.09
+        let err = std.f64.abs(fast_exp_neg(x) - std.f64.exp(-x))
+        assert err < 0.000001
+    }
+    assert fast_exp_neg(100.0) == 0.0
 }
