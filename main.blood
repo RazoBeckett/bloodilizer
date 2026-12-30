@@ -6,18 +6,14 @@ extern service Native {
     fn elapsed() -> f64 = "bio_elapsed"
     fn feature(index: i32) -> f64 = "bio_feature"
     fn setting(index: i32) -> f64 = "bio_setting"
+    fn snapshot() = "bio_snapshot"
     fn begin(time: f64, pressure: f64, oxygen: f64, radius: f64, mode: i32) = "bio_begin"
     fn cell(x: f64, y: f64, z: f64, angle: f64, tilt: f64, size: f64, deform: f64, oxygen: f64, kind: i32) = "bio_cell"
     fn fiber(x: f64, y: f64, z: f64, xx: f64, yy: f64, zz: f64, strength: f64) = "bio_fiber"
     fn finish(flow: f64, oxygen: f64, clot: f64, count: i32, mode: i32, paused: i32) = "bio_finish"
     fn close() = "bio_close"
-    fn sin(x: f64) -> f64 = "sin"
-    fn cos(x: f64) -> f64 = "cos"
-    fn sqrt(x: f64) -> f64 = "sqrt"
-    fn exp(x: f64) -> f64 = "exp"
 }
 
-@derive(Copy)
 pub struct Cell {
     pub x: f64 = 0.0
     pub y: f64 = 0.0
@@ -34,6 +30,22 @@ pub struct Cell {
     pub burst_age: f64 = -1.0
     pub life: f64 = 0.0
     pub age: f64 = 0.0
+    pub lifetime: f64 = 12.0
+}
+
+pub struct Input {
+    pub bass: f64 = 0.0
+    pub mid: f64 = 0.0
+    pub energy: f64 = 0.0
+    pub onset: f64 = 0.0
+    pub bpm: f64 = 0.0
+    pub sub: f64 = 0.0
+    pub weight: f64 = 0.0
+    pub low_mid: f64 = 0.0
+    pub presence: f64 = 0.0
+    pub detail: f64 = 0.0
+    pub density: f64 = 0.7
+    pub burst_freq: f64 = 1.0
     pub lifetime: f64 = 12.0
 }
 
@@ -55,8 +67,10 @@ pub struct World {
     pub activity: f64 = 0.0
     pub heads: Vec<i32> = Vec.filled(18000, -1)
     pub next: Vec<i32> = Vec.filled(180, -1)
+    pub touched: Vec<u32> = Vec.with_capacity<u32>(180)
 }
 
+@overflow(wrap)
 pub fn random(mut w: World) -> f64 {
     w.seed = (w.seed * 48271) % 2147483647
     w.seed.to_f64() / 2147483647.0
@@ -72,12 +86,13 @@ pub fn saturation(po2: f64) -> f64 {
     cube / (cube + 17576.0)
 }
 
-pub fn spawn(mut w: World, z: f64, kind: i32) -> Cell needs { Native } {
+pub fn spawn(mut w: World, z: f64, kind: i32) -> Cell {
     let theta = random(mut w) * 6.283185307
-    let r = Native.sqrt(random(mut w)) * 13.4
+    let r = std.f64.sqrt(random(mut w)) * 13.4
+    let (sin_theta, cos_theta) = std.f64.sin_cos(theta)
     Cell {
-        x: Native.cos(theta) * r
-        y: Native.sin(theta) * r
+        x: cos_theta * r
+        y: sin_theta * r
         z: z
         angle: random(mut w) * 6.283185307
         tilt: random(mut w) * 6.283185307
@@ -87,7 +102,7 @@ pub fn spawn(mut w: World, z: f64, kind: i32) -> Cell needs { Native } {
     }
 }
 
-pub fn create() -> World needs { Native } {
+pub fn create() -> World {
     let w = World {}
     for i in 0..180 {
         let kind: i32 = if i < 120 { 0 } else if i < 123 { 1 } else if i < 135 { 2 } else if i < 168 { 3 } else { 4 }
@@ -98,9 +113,9 @@ pub fn create() -> World needs { Native } {
     w
 }
 
-pub fn local_radius(z: f64, time: f64, radius: f64) -> f64 needs { Native } {
-    let constriction = Native.exp(-((z - 30.0) * (z - 30.0)) / 160.0)
-    15.0 - (15.0 - radius) * constriction + 0.25 * Native.sin(z * 0.15 + time)
+pub fn local_radius(z: f64, time: f64, radius: f64) -> f64 {
+    let constriction = std.f64.exp(-((z - 30.0) * (z - 30.0)) / 160.0)
+    15.0 - (15.0 - radius) * constriction + 0.25 * std.f64.sin(z * 0.15 + time)
 }
 
 pub fn advance_burst(mut c: Cell, dt: f64) {
@@ -111,85 +126,99 @@ pub fn can_burst(index: u64, loud: bool) -> bool {
     loud || index % 10 < 7
 }
 
-pub fn step(mut w: World, dt: f64, bass: f64, mid: f64, energy: f64, onset: f64) needs { Native } {
-    w.time += dt
-    let bpm = Native.feature(9)
-    let sub = Native.feature(5)
-    let weight = Native.feature(10)
-    let low_mid = Native.feature(6)
-    let presence = Native.feature(7)
-    let pace = if bpm > 0.0 { clamp(bpm / 115.0, 0.58, 1.65) } else { 1.0 }
-    w.pace += (pace - w.pace) * dt * 1.6
-    w.wave_age += dt
-    if onset > 0.35 && w.wave_age > 0.24 { w.wave_age = 0.0 }
-    let active = energy > 0.025
-    w.activity += ((if active { energy } else { 0.0 }) - w.activity) * std.num.min(1.0, dt * 8.0)
-    w.births = std.num.min(4.0, w.births + energy * Native.setting(2) * dt * 65.0)
-    if active {
-        let occupied: u64 = 0
-        for c in w.cells { if c.life > 0.0 { occupied += 1 } }
-        let limit = (Native.setting(2) * 180.0 * energy).to_u64()
-        for _attempt in 0..4 {
-            if w.births < 1.0 || occupied >= limit { break }
-            let start = (random(mut w) * 180.0).to_u64()
-            for offset in 0..180 {
-                let index = (start + offset) % 180
-                if w.cells[index].life == 0.0 {
-                    let kind = w.cells[index].kind
-                    let z = 25.0 + random(mut w) * 110.0
-                    let c = spawn(mut w, z, kind)
-                    c.life = 0.01
-                    c.lifetime = Native.setting(9) * (0.6 + random(mut w) * 0.8) / (0.5 + energy)
-                    w.cells[index] = c
-                    w.births -= 1.0
-                    occupied += 1
-                    break
-                }
-            }
-        }
-    } else { w.births = 0.0 }
-    w.burst_cooldown = std.num.max(0.0, w.burst_cooldown - dt)
-    if onset > 0.15 && energy > 0.2 && Native.setting(5) > 0.0 && w.burst_cooldown == 0.0 {
-        for i in 0..w.cells.len() {
-            let c = w.cells[i]
-            if c.life > 0.0 && c.kind == 0 && c.burst_age < 0.0 && can_burst(i, Native.feature(4) > 0.22) && c.z > 3.0 && c.z < 55.0 {
-                w.cells[i].burst_age = 0.0
-                w.burst_cooldown = 0.4 / Native.setting(5)
-                break
-            }
-        }
+@overflow(wrap)
+pub fn live_count(w: World) -> u64 {
+    let total = 0u64
+    for c in w.cells {
+        if c.life > 0.0 { total += 1 }
     }
-    w.beat = std.num.max(w.beat * Native.exp(-dt * 3.0), onset)
-    w.pressure += (sub * (0.7 + weight * 0.65) + bass * 0.55 + w.beat * 0.45 - w.pressure) * dt * 9.0
-    let target_radius = if w.mode == 1 { 3.4 } else { 14.8 }
-    w.radius += (target_radius - w.radius) * dt * 0.65
-    let oxygen_target = saturation(if w.mode == 2 { 25.0 + mid * 12.0 } else { 38.0 + mid * 65.0 })
-    w.oxygen += (oxygen_target - w.oxygen) * dt * 1.8
-    // Baseline perfusion persists without music. Density and thrombus resist it.
-    // Bass and detected attacks accelerate forward transport. The short attack
-    // makes kicks read as visible surges, while the beat envelope carries motion
-    // between transients. Sub-bass adds propulsion instead of damping it.
-    let target_flow = (2.2 + energy * 4.0 + bass * 24.0 + sub * 32.0 + onset * 25.0 + w.beat * 12.0) * w.pace / (1.0 + w.clot * 0.5)
-    w.flow += (target_flow - w.flow) * dt * 22.0
-    w.clot += ((if w.mode == 3 && active { energy * 0.4 + low_mid * 0.6 } else { 0.0 }) - w.clot) * dt * (if active { 0.3 } else { 5.0 })
-    let t = w.time
-    let radius = w.radius
-    let oxygen = w.oxygen
-    let flow = w.flow
-    let mode = w.mode
-    // A reusable spatial hash bounds cell-cell work, avoiding an all-pairs loop.
-    for i in 0..w.heads.len() { w.heads[i] = -1 }
-    for i in 0..w.cells.len() {
+    total
+}
+
+@overflow(wrap)
+@inline(never)
+fn build_grid(mut w: World) {
+    for k in 0..w.touched.len() {
+        let bucket = w.touched[k].to_u64()
+        w.heads[bucket] = -1
+    }
+    w.touched.clear()
+    let n = w.cells.len()
+    for i in 0..n {
         let c = w.cells[i]
         if c.life == 0.0 || c.burst_age >= 0.0 { continue }
         let gx = clamp((c.x + 18.0) / 3.0, 0.0, 11.0).to_u64()
         let gy = clamp((c.y + 18.0) / 3.0, 0.0, 11.0).to_u64()
         let gz = clamp((c.z + 12.0) / 3.0, 0.0, 124.0).to_u64()
         let bucket = gx + gy * 12 + gz * 144
+        if w.heads[bucket] == -1 { w.touched.push(bucket.to_u32()) }
         w.next[i] = w.heads[bucket]
         w.heads[bucket] = i.to_i32()
     }
-    for i in 0..w.cells.len() {
+}
+
+@overflow(wrap)
+@inline(never)
+fn spawn_cells(mut w: World, dt: f64, input: Input) {
+    let active = input.energy > 0.025
+    w.births = std.num.min(4.0, w.births + input.energy * input.density * dt * 65.0)
+    if !active { w.births = 0.0; return }
+    if w.births < 1.0 { return }
+    let occupied = live_count(w)
+    let limit = (input.density * 180.0 * input.energy).to_u64()
+    for _attempt in 0..4 {
+        if w.births < 1.0 || occupied >= limit { break }
+        let start = (random(mut w) * 180.0).to_u64()
+        for offset in 0..180 {
+            let index = (start + offset) % 180
+            if w.cells[index].life == 0.0 {
+                let kind = w.cells[index].kind
+                let z = 25.0 + random(mut w) * 110.0
+                let c = spawn(mut w, z, kind)
+                c.life = 0.01
+                c.lifetime = input.lifetime * (0.6 + random(mut w) * 0.8) / (0.5 + input.energy)
+                w.cells[index] = c
+                w.births -= 1.0
+                occupied += 1
+                break
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+@inline(never)
+fn trigger_burst(mut w: World, input: Input) {
+    if input.onset > 0.15 && input.energy > 0.2 && input.burst_freq > 0.0 && w.burst_cooldown == 0.0 {
+        let n = w.cells.len()
+        let loud = input.detail > 0.22
+        for i in 0..n {
+            let c = w.cells[i]
+            if c.life > 0.0 && c.kind == 0 && c.burst_age < 0.0 && can_burst(i, loud) && c.z > 3.0 && c.z < 55.0 {
+                w.cells[i].burst_age = 0.0
+                w.burst_cooldown = 0.4 / input.burst_freq
+                break
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+@inline(never)
+fn update_cells(mut w: World, dt: f64, input: Input) {
+    let active = input.energy > 0.025
+    let t = w.time
+    let radius = w.radius
+    let oxygen = w.oxygen
+    let flow = w.flow
+    let mode = w.mode
+    let wave_age = w.wave_age
+    let low_mid = input.low_mid
+    let presence = input.presence
+    let energy = input.energy
+    let decay = std.f64.exp(-dt * 0.15)
+    let n = w.cells.len()
+    for i in 0..n {
         let c = w.cells[i]
         if c.life == 0.0 { continue }
         c.age += dt
@@ -202,16 +231,14 @@ pub fn step(mut w: World, dt: f64, bass: f64, mid: f64, energy: f64, onset: f64)
             w.cells[i] = c
             continue
         }
-        let r = Native.sqrt(c.x * c.x + c.y * c.y + 0.0001)
+        let r = std.f64.sqrt(c.x * c.x + c.y * c.y + 0.0001)
         let wall = local_radius(c.z, t, radius)
         let shear = clamp(r / wall, 0.0, 1.0)
-        // The camera sits at negative Z and looks down positive Z. Decreasing Z
-        // brings cells out of the vessel toward the lens.
         let speed = std.num.max(5.0, flow * (1.2 - shear * shear * 0.85))
         let target_deform = clamp((15.0 - wall) * 0.07 + shear * speed * 0.035, 0.0, 1.0)
         c.deform += (target_deform - c.deform) * dt * 4.0
-        let front = c.z - (64.0 - w.wave_age * 95.0)
-        let swirl = 0.07 + low_mid * 0.36 + Native.exp(-front * front / 65.0) * 1.2 * energy
+        let front = c.z - (64.0 - wave_age * 95.0)
+        let swirl = 0.07 + low_mid * 0.36 + std.f64.exp(-front * front / 65.0) * 1.2 * energy
         c.vx += (-c.y * swirl - c.vx * 1.8) * dt
         c.vy += (c.x * swirl - c.vy * 1.8) * dt
         if r > wall - c.size {
@@ -232,25 +259,26 @@ pub fn step(mut w: World, dt: f64, bass: f64, mid: f64, energy: f64, onset: f64)
                         let j = w.heads[bucket]
                         let visits: i32 = 0
                         while j >= 0 && visits < 16 {
-                            let other = w.cells[j.to_u64()]
-                            if j.to_u64() != i && other.kind < 3 {
+                            let oi = j.to_u64()
+                            let other = w.cells[oi]
+                            if oi != i && other.kind < 3 {
                                 let xx = c.x - other.x
                                 let yy = c.y - other.y
                                 let zz = c.z - other.z
-                                let dist = Native.sqrt(xx * xx + yy * yy + zz * zz + 0.001)
+                                let dist2 = xx * xx + yy * yy + zz * zz + 0.001
                                 let contact = (c.size + other.size) * 0.85
-                                if dist < contact {
+                                if dist2 < contact * contact {
+                                    let dist = std.f64.sqrt(dist2)
                                     let force = (contact - dist) * 5.0 * dt / dist
                                     c.vx += xx * force
                                     c.vy += yy * force
                                     c.deform = std.num.min(1.0, c.deform + force * 0.1)
-                                } else if dist < 2.8 && speed < 2.1 && c.kind == 0 && other.kind == 0 {
-                                    // Weak rouleaux attraction only at low shear.
+                                } else if dist2 < 7.84 && speed < 2.1 && c.kind == 0 && other.kind == 0 {
                                     c.vx -= xx * dt * 0.035
                                     c.vy -= yy * dt * 0.035
                                 }
                             }
-                            j = w.next[j.to_u64()]
+                            j = w.next[oi]
                             visits += 1
                         }
                     }
@@ -268,16 +296,18 @@ pub fn step(mut w: World, dt: f64, bass: f64, mid: f64, energy: f64, onset: f64)
                 c.z += zz * dt * c.activation
             }
         } else {
-            c.activation *= Native.exp(-dt * 0.15)
+            c.activation *= decay
         }
         if c.kind == 1 && mode == 4 {
-            // Chemotactic pursuit of nearby foreign bodies, with contact uptake.
             let prey = 168 + (i % 12)
             let target = w.cells[prey]
             c.vx += (target.x - c.x) * dt * 0.22
             c.vy += (target.y - c.y) * dt * 0.22
             c.z += (target.z - c.z) * dt * 0.15
-            if Native.sqrt((target.x - c.x) * (target.x - c.x) + (target.y - c.y) * (target.y - c.y) + (target.z - c.z) * (target.z - c.z)) < 2.0 {
+            let tdx = target.x - c.x
+            let tdy = target.y - c.y
+            let tdz = target.z - c.z
+            if tdx * tdx + tdy * tdy + tdz * tdz < 4.0 {
                 w.cells[prey].size = std.num.max(0.015, target.size - dt * 0.08)
             }
         }
@@ -288,7 +318,7 @@ pub fn step(mut w: World, dt: f64, bass: f64, mid: f64, energy: f64, onset: f64)
         c.tilt += dt * (0.07 + shear * 0.22 + presence * 1.9)
         c.oxygen += (oxygen - c.oxygen) * dt * (0.1 + shear * 0.2)
         if c.z < -12.0 { c.life = 0.0 }
-        let rr = Native.sqrt(c.x * c.x + c.y * c.y + 0.001)
+        let rr = std.f64.sqrt(c.x * c.x + c.y * c.y + 0.001)
         if rr > wall - c.size * 0.45 {
             let limit = std.num.max(0.5, wall - c.size * 0.45)
             c.x *= limit / rr
@@ -298,33 +328,69 @@ pub fn step(mut w: World, dt: f64, bass: f64, mid: f64, energy: f64, onset: f64)
     }
 }
 
+@overflow(wrap)
+pub fn step(mut w: World, dt: f64, input: Input) {
+    w.time += dt
+    let bpm = input.bpm
+    let sub = input.sub
+    let weight = input.weight
+    let onset = input.onset
+    let energy = input.energy
+    let pace = if bpm > 0.0 { clamp(bpm / 115.0, 0.58, 1.65) } else { 1.0 }
+    w.pace += (pace - w.pace) * dt * 1.6
+    w.wave_age += dt
+    if onset > 0.35 && w.wave_age > 0.24 { w.wave_age = 0.0 }
+    let active = energy > 0.025
+    w.activity += ((if active { energy } else { 0.0 }) - w.activity) * std.num.min(1.0, dt * 8.0)
+    spawn_cells(mut w, dt, input)
+    w.burst_cooldown = std.num.max(0.0, w.burst_cooldown - dt)
+    trigger_burst(mut w, input)
+    w.beat = std.num.max(w.beat * std.f64.exp(-dt * 3.0), onset)
+    w.pressure += (sub * (0.7 + weight * 0.65) + input.bass * 0.55 + w.beat * 0.45 - w.pressure) * dt * 9.0
+    let target_radius = if w.mode == 1 { 3.4 } else { 14.8 }
+    w.radius += (target_radius - w.radius) * dt * 0.65
+    let oxygen_target = saturation(if w.mode == 2 { 25.0 + input.mid * 12.0 } else { 38.0 + input.mid * 65.0 })
+    w.oxygen += (oxygen_target - w.oxygen) * dt * 1.8
+    // Baseline perfusion persists without music. Density and thrombus resist it.
+    // Bass and detected attacks accelerate forward transport. The short attack
+    // makes kicks read as visible surges, while the beat envelope carries motion
+    // between transients. Sub-bass adds propulsion instead of damping it.
+    let target_flow = (2.2 + energy * 4.0 + input.bass * 24.0 + sub * 32.0 + onset * 25.0 + w.beat * 12.0) * w.pace / (1.0 + w.clot * 0.5)
+    w.flow += (target_flow - w.flow) * dt * 22.0
+    w.clot += ((if w.mode == 3 && active { energy * 0.4 + input.low_mid * 0.6 } else { 0.0 }) - w.clot) * dt * (if active { 0.3 } else { 5.0 })
+    build_grid(mut w)
+    update_cells(mut w, dt, input)
+}
+
 pub fn render(w: World, paused: bool) needs { Native } {
     Native.begin(w.time, w.pressure, w.oxygen, w.radius, w.mode)
     for c in w.cells {
         if c.life == 0.0 { continue }
-        if c.burst_age >= 0.85 { continue }
         let phase = c.burst_age
         if phase >= 0.0 {
+            if phase >= 0.85 { continue }
             for j in 0..18 {
                 let a = j.to_f64() * 2.39996323
                 let spread = phase * 7.0
-                Native.cell(c.x + Native.cos(a) * spread, c.y + Native.sin(a) * spread, c.z + Native.sin(a * 1.7) * spread, a + w.time * 3.0, a, c.size * c.life * 0.22 * (1.0 - phase / 0.85), 0.7, c.oxygen, 0)
+                let (sin_a, cos_a) = std.f64.sin_cos(a)
+                Native.cell(c.x + cos_a * spread, c.y + sin_a * spread, c.z + std.f64.sin(a * 1.7) * spread, a + w.time * 3.0, a, c.size * c.life * 0.22 * (1.0 - phase / 0.85), 0.7, c.oxygen, 0)
             }
         } else {
             Native.cell(c.x, c.y, c.z, c.angle, c.tilt, c.size * c.life, c.deform + c.activation * 0.5, c.oxygen, c.kind)
         }
     }
     if w.clot > 0.05 {
-        // A deterministic branching fibrin scaffold grows with platelet activity.
         for i in 0..180 {
             let a = i.to_f64() * 2.39996323
             let b = (i % 17).to_f64() / 17.0
             let r = 0.4 + b * 3.8 * w.clot
-            let x = 10.0 + Native.sin(a) * r
-            let y = -5.0 + Native.cos(a) * r
-            let z = 28.0 + Native.sin(a * 0.73) * r
+            let (sin_a, cos_a) = std.f64.sin_cos(a)
+            let x = 10.0 + sin_a * r
+            let y = -5.0 + cos_a * r
+            let z = 28.0 + std.f64.sin(a * 0.73) * r
             let aa = (i / 3).to_f64() * 2.39996323
-            Native.fiber(x, y, z, 10.0 + Native.sin(aa) * r * 0.6, -5.0 + Native.cos(aa) * r * 0.6, 28.0 + Native.sin(aa * 0.73) * r * 0.6, w.clot)
+            let (sin_aa, cos_aa) = std.f64.sin_cos(aa)
+            Native.fiber(x, y, z, 10.0 + sin_aa * r * 0.6, -5.0 + cos_aa * r * 0.6, 28.0 + std.f64.sin(aa * 0.73) * r * 0.6, w.clot)
         }
     }
     Native.finish(w.flow, w.oxygen, w.clot, w.cells.len().to_i32(), w.mode, if paused { 1 } else { 0 })
@@ -343,7 +409,14 @@ pub fn main() -> u8 {
             if action == 10 { paused = !paused }
             if action >= 1 && action <= 5 { w.mode = action - 1 }
             let dt = clamp(Native.elapsed(), 0.001, 0.05)
-            if !paused || Native.feature(2) == 0.0 { step(mut w, dt, Native.feature(0), Native.feature(1), Native.feature(2), Native.feature(3)) }
+            Native.snapshot()
+            let input = Input {
+                bass: Native.feature(0), mid: Native.feature(1), energy: Native.feature(2), onset: Native.feature(3)
+                bpm: Native.feature(9), sub: Native.feature(5), weight: Native.feature(10), low_mid: Native.feature(6)
+                presence: Native.feature(7), detail: Native.feature(4)
+                density: Native.setting(2), burst_freq: Native.setting(5), lifetime: Native.setting(9)
+            }
+            if !paused || input.energy == 0.0 { step(mut w, dt, input) }
             render(w, paused)
         }
         0
