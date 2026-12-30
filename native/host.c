@@ -64,7 +64,7 @@ static int bloom_w[4],bloom_h[4];
 static int render_w,render_h,scene_w,scene_h,drawable_w,drawable_h;
 static float render_scale=.8f;
 static double frame_average=.007;
-static Uint64 benchmark_start,previous_present;
+static Uint64 previous_present;
 static double measured_frames[4096];
 static int measured_count;
 static int compare_double(const void *a,const void *b){double x=*(const double*)a,y=*(const double*)b;return (x>y)-(x<y);}
@@ -80,7 +80,6 @@ static void scene_target(int w,int h){
 }
 static float camera_x=0,camera_y=0,camera_z=-7,yaw=0,pitch=0,zoom=54,gain=1;
 static float now,pressure,sat,radius,view[16],proj[16];
-static int current_mode;
 static Uint64 last_tick;
 static pthread_t audio_thread;
 static pthread_mutex_t audio_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -96,7 +95,7 @@ static TTF_Font *font,*small,*title;
 
 static char *read_file(const char *path) {
     FILE *f=fopen(path,"rb"); if(!f){fprintf(stderr,"Missing asset: %s\n",path);return NULL;}
-    fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);char *s=calloc(n+1,1);if(fread(s,1,n,f)!=(size_t)n){free(s);s=NULL;}fclose(f);return s;
+    fseek(f,0,SEEK_END);long n=ftell(f);if(n<0){fclose(f);return NULL;}rewind(f);char *s=calloc((size_t)n+1,1);if(!s||fread(s,1,(size_t)n,f)!=(size_t)n){free(s);s=NULL;}fclose(f);return s;
 }
 static GLuint shader(GLenum type,const char *source) {
     GLuint s=glCreateShader(type);glShaderSource(s,1,&source,NULL);glCompileShader(s);
@@ -200,7 +199,8 @@ static void *capture_audio(void *unused) {
         if(++blocks%1400==0||atomic_exchange(&reconnect_audio,0)){char selected[256]="";if(default_monitor(selected)&&strcmp(selected,source)){pa_simple_free(stream);stream=NULL;}}
     }
     pthread_cleanup_pop(0);
-    if(stream)pa_simple_free(stream);return NULL;
+    if (stream) { pa_simple_free(stream); }
+    return NULL;
 }
 
 static void perspective(float *m,float fov,float aspect,float near,float far){memset(m,0,16*sizeof(float));float f=1/tanf(fov*M_PI/360);m[0]=f/aspect;m[5]=f;m[10]=(far+near)/(near-far);m[11]=-1;m[14]=2*far*near/(near-far);}
@@ -221,8 +221,34 @@ static void quad(float x,float y,float w,float h,float r,float g,float b,float a
     glBindVertexArray(line_vao);glBindBuffer(GL_ARRAY_BUFFER,line_buffer);glBufferData(GL_ARRAY_BUFFER,sizeof(v),v,GL_STREAM_DRAW);glDrawArrays(GL_TRIANGLES,0,6);
 }
 static void text(float x,float y,const char *s,int size,float r,float g,float b,float alpha){
-    if(!font||!*s)return;Text *t=NULL;for(int i=0;i<text_count;i++)if(text_cache[i].size==size&&!strcmp(text_cache[i].text,s)){t=&text_cache[i];break;}
-    if(!t){int slot=text_count<256?text_count++:255;t=&text_cache[slot];if(t->texture)glDeleteTextures(1,&t->texture);snprintf(t->text,sizeof(t->text),"%s",s);t->size=size;TTF_Font *f=size==0?small:size==2?title:font;SDL_Color white={255,255,255,255};SDL_Surface *raw=TTF_RenderUTF8_Blended(f,s,white);if(!raw)return;SDL_Surface *surface=SDL_ConvertSurfaceFormat(raw,SDL_PIXELFORMAT_ABGR8888,0);SDL_FreeSurface(raw);t->w=surface->w;t->h=surface->h;glGenTextures(1,&t->texture);glBindTexture(GL_TEXTURE_2D,t->texture);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,t->w,t->h,0,GL_RGBA,GL_UNSIGNED_BYTE,surface->pixels);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);SDL_FreeSurface(surface);}
+    if (!font || !*s) { return; }
+    Text *t = NULL;
+    for (int i = 0; i < text_count; i++) {
+        if (text_cache[i].size == size && !strcmp(text_cache[i].text, s)) { t = &text_cache[i]; break; }
+    }
+    if (!t) {
+        static int text_evict = 0;
+        int slot = text_count < 256 ? text_count++ : (text_evict++ & 255);
+        t = &text_cache[slot];
+        if (t->texture) { glDeleteTextures(1, &t->texture); }
+        snprintf(t->text, sizeof(t->text), "%s", s);
+        t->size = size;
+        TTF_Font *f = size == 0 ? small : size == 2 ? title : font;
+        SDL_Color white = {255, 255, 255, 255};
+        SDL_Surface *raw = TTF_RenderUTF8_Blended(f, s, white);
+        if (!raw) { return; }
+        SDL_Surface *surface = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ABGR8888, 0);
+        SDL_FreeSurface(raw);
+        if (!surface) { return; }
+        t->w = surface->w;
+        t->h = surface->h;
+        glGenTextures(1, &t->texture);
+        glBindTexture(GL_TEXTURE_2D, t->texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        SDL_FreeSurface(surface);
+    }
     quad(x,y,t->w,t->h,r,g,b,alpha,t->texture);
 }
 static void settings_panel(void){
@@ -263,7 +289,8 @@ int bio_open(void){
     bloom_program=asset_program("assets/screen.vert","assets/bloom.frag");composite_program=asset_program("assets/screen.vert","assets/composite.frag");mote_program=asset_program("assets/motes.vert","assets/motes.frag");if(!bloom_program||!composite_program||!mote_program)return 1;
     char *vs=read_file("assets/cell.vert"),*fs=read_file("assets/cell.frag");if(!vs||!fs)return 1;program=make_program(vs,fs);free(vs);free(fs);if(!program)return 1;
     ui_program=make_program("#version 330 core\nlayout(location=0) in vec4 vertex;uniform vec2 resolution;out vec2 uv;void main(){uv=vertex.zw;gl_Position=vec4(vertex.x/resolution.x*2.-1.,1.-vertex.y/resolution.y*2.,0,1);}","#version 330 core\nin vec2 uv;out vec4 frag;uniform vec4 color;uniform sampler2D image;uniform bool textured;void main(){frag=color*(textured?texture(image,uv):vec4(1));}");
-    if(!ui_program)return 1;cache_uniforms();
+    if (!ui_program) { return 1; }
+    cache_uniforms();
     glGenBuffers(1,&instance_buffer);make_cell(&red,0,32,16);make_cell(&sphere,1,20,12);make_cell(&distant_red,0,12,8);make_cell(&distant_sphere,1,8,6);make_vessel();glGenVertexArrays(1,&line_vao);glGenBuffers(1,&line_buffer);
     glBindVertexArray(line_vao);glBindBuffer(GL_ARRAY_BUFFER,line_buffer);glEnableVertexAttribArray(0);glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,4*sizeof(float),0);
     if(TTF_Init()==0){const char *path="/usr/share/fonts/noto/NotoSans-Regular.ttf";if(access(path,R_OK))path="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";font=TTF_OpenFont(path,16);small=TTF_OpenFont(path,12);title=TTF_OpenFont(path,28);}
@@ -271,7 +298,7 @@ int bio_open(void){
     atomic_store(&quit_audio,0);if(pthread_create(&audio_thread,NULL,capture_audio,NULL)==0)audio_started=1;
     if(getenv("BLODILIZER_FULLSCREEN")){fullscreen=1;SDL_SetWindowFullscreen(window,SDL_WINDOW_FULLSCREEN_DESKTOP);}
     const char *frames=getenv("BLODILIZER_FRAMES");if(frames)requested_frames=atoi(frames);const char *mode=getenv("BLODILIZER_MODE");if(mode)action=atoi(mode)+1;
-    last_tick=SDL_GetPerformanceCounter();fprintf(stderr,"Blodilizer | Blood 0.0.27 | %s\n",glGetString(GL_RENDERER));return 0;
+    last_tick=SDL_GetPerformanceCounter();fprintf(stderr,"Blodilizer | Blood 0.0.28 | %s\n",glGetString(GL_RENDERER));return 0;
 }
 int bio_poll(void){
     int result=action;action=0;SDL_Event e;while(SDL_PollEvent(&e)){
@@ -290,7 +317,8 @@ int bio_poll(void){
         if(e.type==SDL_MOUSEWHEEL)zoom=fmaxf(25,fminf(85,zoom-e.wheel.y*2));
         if(e.type==SDL_MOUSEMOTION&&(e.motion.state&SDL_BUTTON_RMASK)){yaw+=e.motion.xrel*.003;pitch=fmaxf(-1.1,fminf(1.1,pitch-e.motion.yrel*.003));}
     }
-    if(requested_frames&&frame>=requested_frames)return -1;return result;
+    if (requested_frames && frame >= requested_frames) { return -1; }
+    return result;
 }
 double bio_elapsed(void){Uint64 tick=SDL_GetPerformanceCounter();double dt=(double)(tick-last_tick)/SDL_GetPerformanceFrequency();last_tick=tick;const Uint8 *k=SDL_GetKeyboardState(NULL);float s=fmin(dt,.05)*7;camera_x+=(k[SDL_SCANCODE_D]-k[SDL_SCANCODE_A])*s;camera_y+=(k[SDL_SCANCODE_E]-k[SDL_SCANCODE_Q])*s;camera_z+=(k[SDL_SCANCODE_W]-k[SDL_SCANCODE_S])*s;camera_x=fmaxf(-11,fminf(11,camera_x));camera_y=fmaxf(-11,fminf(11,camera_y));return dt;}
 void bio_snapshot(void){
@@ -311,24 +339,100 @@ double bio_feature(int index){
 void bio_begin(double t,double p,double o,double r,int mode){
     audio_activity+=(bio_feature(2)-audio_activity)*fmin(1.,frame_average*10.);
     SDL_GL_GetDrawableSize(window,&drawable_w,&drawable_h);scene_target(drawable_w,drawable_h);
-    now=t;pressure=p;sat=o;radius=r;current_mode=mode;instance_count=0;line_count=0;SDL_GetWindowSize(window,&width,&height);glViewport(0,0,drawable_w,drawable_h);glClearColor(.027,.007,.012,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);glEnable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glUseProgram(program);view_matrix();perspective(proj,zoom,(float)drawable_w/drawable_h,.12,230);glUniformMatrix4fv(u_view,1,GL_FALSE,view);glUniformMatrix4fv(u_projection,1,GL_FALSE,proj);glUniform3f(u_eye,camera_x,camera_y,camera_z);glUniform1f(u_time,now);glUniform1f(u_pressure,pressure);glUniform1f(u_saturation,sat);glUniform1f(u_radius,radius);glUniform1i(u_mode,mode);
+    now=t;pressure=p;sat=o;radius=r;instance_count=0;line_count=0;SDL_GetWindowSize(window,&width,&height);glViewport(0,0,render_w,render_h);glClearColor(.027,.007,.012,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);glEnable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glUseProgram(program);view_matrix();perspective(proj,zoom,(float)drawable_w/drawable_h,.12,230);glUniformMatrix4fv(u_view,1,GL_FALSE,view);glUniformMatrix4fv(u_projection,1,GL_FALSE,proj);glUniform3f(u_eye,camera_x,camera_y,camera_z);glUniform1f(u_time,now);glUniform1f(u_pressure,pressure);glUniform1f(u_saturation,sat);glUniform1f(u_radius,radius);glUniform1i(u_mode,mode);
     glUniform1f(u_sustain,bio_feature(11));
     glUniform1f(u_presence,bio_feature(7));glUniform1f(u_air,bio_feature(8));
     glUniform1f(u_impact,bio_feature(3));glUniform1f(u_sub,bio_feature(5));
-    glViewport(0,0,render_w,render_h);
-    Instance wall={{0,0,0},0,0,1,0,o,0};draw_instances(&vessel,&wall,1,1);
+    Instance wall = {{0,0,0},0,0,1,0,o,0, 0,0,0,0,0,0};
+    draw_instances(&vessel,&wall,1,1);
 }
-void bio_cell(double x,double y,double z,double angle,double tilt,double size,double deform,double oxygen,int kind){if(instance_count>=4096)return;Instance *i=&instances[instance_count++];*i=(Instance){{x,y,z},angle,tilt,size*controls[3],deform,oxygen,kind};set_rotation(i);}
+void bio_cell(double x,double y,double z,double angle,double tilt,double size,double deform,double oxygen,int kind){if(instance_count>=4096)return;Instance *i=&instances[instance_count++];*i=(Instance){{x,y,z},angle,tilt,size*controls[3],deform,oxygen,kind,0,0,0,0,0,0};set_rotation(i);}
 void bio_fiber(double x,double y,double z,double xx,double yy,double zz,double strength){if(line_count+12>=8192)return;float v[]={x,y,z,strength,xx,yy,zz,strength};memcpy(lines+line_count,v,sizeof(v));line_count+=8;}
 void bio_finish(double flow,double oxygen,double clot,int count,int mode,int paused){
-    Instance group[4096];for(int lod=0;lod<2;lod++)for(int k=0;k<5;k++){int n=0;for(int i=0;i<instance_count;i++)if((int)instances[i].kind==k){float dx=instances[i].p[0]-camera_x,dy=instances[i].p[1]-camera_y,dz=instances[i].p[2]-camera_z;float distance=sqrtf(dx*dx+dy*dy+dz*dz);int low=instances[i].size/fmaxf(distance,.1f)<.035f;if(low==lod)group[n++]=instances[i];}draw_instances(k==0?(lod?&distant_red:&red):(lod?&distant_sphere:&sphere),group,n,0);}
+    (void)oxygen; (void)clot; (void)count; (void)mode; (void)paused;
+    static Instance group[4096];
+    static unsigned char inst_lod[4096];
+    int bucket_count[2][5] = {{0}};
+    int bucket_offset[2][5] = {{0}};
+    for (int i = 0; i < instance_count; i++) {
+        int k = (int)instances[i].kind;
+        if (k < 0 || k >= 5) { inst_lod[i] = 2; continue; }
+        float dx = instances[i].p[0] - camera_x;
+        float dy = instances[i].p[1] - camera_y;
+        float dz = instances[i].p[2] - camera_z;
+        float dist2 = fmaxf(dx * dx + dy * dy + dz * dz, 0.01f);
+        float sz = instances[i].size;
+        unsigned char lod = (sz * sz < 0.001225f * dist2) ? 1 : 0;
+        inst_lod[i] = lod;
+        bucket_count[lod][k]++;
+    }
+    int total = 0;
+    for (int lod = 0; lod < 2; lod++) {
+        for (int k = 0; k < 5; k++) {
+            bucket_offset[lod][k] = total;
+            total += bucket_count[lod][k];
+        }
+    }
+    int cursor[2][5];
+    memcpy(cursor, bucket_offset, sizeof cursor);
+    for (int i = 0; i < instance_count; i++) {
+        unsigned char lod = inst_lod[i];
+        if (lod > 1) continue;
+        int k = (int)instances[i].kind;
+        group[cursor[lod][k]++] = instances[i];
+    }
+    for (int lod = 0; lod < 2; lod++) {
+        for (int k = 0; k < 5; k++) {
+            draw_instances(k == 0 ? (lod ? &distant_red : &red) : (lod ? &distant_sphere : &sphere),
+                           group + bucket_offset[lod][k], bucket_count[lod][k], 0);
+        }
+    }
     // Additive translucent membrane shells create a soft halo outside each silhouette.
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);glDepthMask(GL_FALSE);
     glUniform1i(u_glowPass,1);
-    for(int k=0;k<4;k++){int n=0;for(int i=0;i<instance_count;i++)if((int)instances[i].kind==k&&instances[i].p[2]<camera_z+65){group[n]=instances[i];group[n++].size*=1.05f;}draw_instances(k==0?&distant_red:&distant_sphere,group,n,0);}
+    float glow_far = camera_z + 65.0f;
+    int glow_count[4] = {0};
+    int glow_offset[4] = {0};
+    for (int i = 0; i < instance_count; i++) {
+        int k = (int)instances[i].kind;
+        if (k >= 0 && k < 4 && instances[i].p[2] < glow_far) glow_count[k]++;
+    }
+    int glow_total = 0;
+    for (int k = 0; k < 4; k++) { glow_offset[k] = glow_total; glow_total += glow_count[k]; }
+    int glow_cursor[4];
+    memcpy(glow_cursor, glow_offset, sizeof glow_cursor);
+    for (int i = 0; i < instance_count; i++) {
+        int k = (int)instances[i].kind;
+        if (k >= 0 && k < 4 && instances[i].p[2] < glow_far) {
+            int dst = glow_cursor[k]++;
+            group[dst] = instances[i];
+            group[dst].size *= 1.05f;
+        }
+    }
+    for (int k = 0; k < 4; k++) {
+        draw_instances(k == 0 ? &distant_red : &distant_sphere, group + glow_offset[k], glow_count[k], 0);
+    }
     glUniform1i(u_glowPass,0);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
     // Fibrin segments use elongated cellular meshes with the same depth and material model.
-    int fibers=0;for(int i=0;i<line_count;i+=8){float dx=lines[i+4]-lines[i],dy=lines[i+5]-lines[i+1],dz=lines[i+6]-lines[i+2];float len=sqrtf(dx*dx+dy*dy+dz*dz);Instance *f=&group[fibers++];*f=(Instance){{(lines[i]+lines[i+4])*.5f,(lines[i+1]+lines[i+5])*.5f,(lines[i+2]+lines[i+6])*.5f},atan2f(dy,dx),atan2f(sqrtf(dx*dx+dy*dy),dz),len*.5f,0,lines[i+3],5};set_rotation(f);}draw_instances(&distant_sphere,group,fibers,0);
+    // Compute orthonormal rotation terms directly from direction vector (no atan2/sin/cos).
+    int fibers = 0;
+    for (int i = 0; i < line_count; i += 8) {
+        float dx = lines[i+4] - lines[i], dy = lines[i+5] - lines[i+1], dz = lines[i+6] - lines[i+2];
+        float horiz2 = dx*dx + dy*dy;
+        float horiz = sqrtf(horiz2);
+        float len = sqrtf(horiz2 + dz*dz);
+        float sa = horiz > 1e-6f ? dy / horiz : 0.0f;
+        float ca = horiz > 1e-6f ? dx / horiz : 1.0f;
+        float st = len > 1e-6f ? horiz / len : 0.0f;
+        float ct = len > 1e-6f ? dz / len : 1.0f;
+        Instance *f = &group[fibers++];
+        *f = (Instance){
+            {(lines[i] + lines[i+4]) * .5f, (lines[i+1] + lines[i+5]) * .5f, (lines[i+2] + lines[i+6]) * .5f},
+            0.0f, 0.0f, len * .5f, 0.0f, lines[i+3], 5.0f,
+            sa, ca, st, ct, 0.0f, 1.0f
+        };
+    }
+    draw_instances(&distant_sphere, group, fibers, 0);
     static double travel,last_time;
     travel+=fmax(0,now-last_time)*(3.+flow*.75);last_time=now;
     // Analytic GPU particles: six fading samples form each short plasma trail.
@@ -348,7 +452,7 @@ void bio_finish(double flow,double oxygen,double clot,int count,int mode,int pau
     if(previous_present){double seconds=(double)(presented-previous_present)/SDL_GetPerformanceFrequency();frame_average=frame_average*.94+seconds*.06;if(frame>120&&measured_count<4096)measured_frames[measured_count++]=seconds;
         if(frame%45==0){if(frame_average>.0085)render_scale=fmaxf(.4f,render_scale-.05f);else if(frame_average<.0055)render_scale=fminf(1.f,render_scale+.025f);}}
     previous_present=presented;
-    if(requested_frames&&frame==requested_frames&&measured_count){double total=0;for(int i=0;i<measured_count;i++)total+=measured_frames[i];qsort(measured_frames,measured_count,sizeof(double),compare_double);fprintf(stderr,"PERF frames=%d avg_fps=%.1f p99_ms=%.2f worst_ms=%.2f scale=%.2f\n",measured_count,measured_count/total,measured_frames[(int)((measured_count-1)*.99)]*1000,measured_frames[measured_count-1]*1000,render_scale);}
+    if(requested_frames&&frame==requested_frames&&measured_count){double frame_total=0;for(int i=0;i<measured_count;i++)frame_total+=measured_frames[i];qsort(measured_frames,measured_count,sizeof(double),compare_double);fprintf(stderr,"PERF frames=%d avg_fps=%.1f p99_ms=%.2f worst_ms=%.2f scale=%.2f\n",measured_count,measured_count/frame_total,measured_frames[(int)((measured_count-1)*.99)]*1000,measured_frames[measured_count-1]*1000,render_scale);}
 }
 
 void bio_close(void){atomic_store(&quit_audio,1);if(audio_started){pthread_cancel(audio_thread);pthread_join(audio_thread,NULL);}if(font)TTF_CloseFont(font);if(small)TTF_CloseFont(small);if(title)TTF_CloseFont(title);TTF_Quit();if(context)SDL_GL_DeleteContext(context);if(window)SDL_DestroyWindow(window);SDL_Quit();}
