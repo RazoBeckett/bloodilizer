@@ -1,20 +1,21 @@
 namespace blodilizer
 
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn budgeted_step(mut w: World, input: Input) {
+    step(mut w, 0.016, input)
+}
+
 test "audio creates cells and silence empties the stream" {
-    provide { Native } {
-        let w = create()
-        for c in w.cells { assert c.life == 0.0 }
-        for _i in 0..60 { step(mut w, 0.05, 0.6, 0.3, 0.8, 0.0) }
-        let live: u64 = 0
-        for c in w.cells { if c.life > 0.0 { live += 1 } }
-        assert live > 20
-        for _i in 0..20 { step(mut w, 0.05, 0.0, 0.0, 0.0, 0.0) }
-        for c in w.cells { assert c.life == 0.0 }
-        for _i in 0..60 { step(mut w, 0.05, 0.6, 0.3, 0.8, 0.0) }
-        let returned: u64 = 0
-        for c in w.cells { if c.life > 0.0 { returned += 1 } }
-        assert returned > 20
-    }
+    let w = create()
+    assert live_count(w) == 0
+    let music = Input { bass: 0.6, mid: 0.3, energy: 0.8 }
+    for _i in 0..60 { step(mut w, 0.05, music) }
+    assert live_count(w) > 20
+    let silence = Input {}
+    for _i in 0..20 { step(mut w, 0.05, silence) }
+    assert live_count(w) == 0
+    for _i in 0..60 { step(mut w, 0.05, music) }
+    assert live_count(w) > 20
 }
 
 test "normal audio protects thirty percent of red cells" {
@@ -70,4 +71,37 @@ test "seeded cell distribution is reproducible" {
         assert x == y
         assert x >= 0.0 && x < 1.0
     }
+}
+
+test "simulation hot path stays allocation-free" {
+    let w = create()
+    let music = Input { bass: 0.6, mid: 0.3, energy: 0.8, onset: 0.5 }
+    for _i in 0..8 { step(mut w, 0.016, music) }
+    budgeted_step(mut w, music)
+    assert live_count(w) > 0
+}
+
+test "fast_sin matches std.f64.sin within tolerance" {
+    for i in 0..200 {
+        let x = (i.to_f64() - 100.0) * 0.37
+        let err = std.f64.abs(fast_sin(x) - std.f64.sin(x))
+        assert err < 0.00001
+    }
+}
+
+test "local_radius matches expected constriction profile" {
+    let open_r = local_radius(30.0, 0.0, 15.0)
+    let tight_r = local_radius(30.0, 0.0, 3.4)
+    let far_r = local_radius(120.0, 0.0, 3.4)
+    assert tight_r < open_r - 11.0
+    assert std.f64.abs(far_r - (15.0 + 0.25 * std.f64.sin(18.0))) < 0.0001
+}
+
+test "fast_exp_neg matches std.f64.exp within tolerance" {
+    for i in 0..200 {
+        let x = i.to_f64() * 0.09
+        let err = std.f64.abs(fast_exp_neg(x) - std.f64.exp(-x))
+        assert err < 0.000001
+    }
+    assert fast_exp_neg(100.0) == 0.0
 }

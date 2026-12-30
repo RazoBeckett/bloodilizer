@@ -13,7 +13,8 @@ void main(){
     c=c*c/(c+vec3(.16));
     // Luminance-preserving shoulder avoids turning saturated ruby highlights white.
     float peak=max(c.r,max(c.g,c.b));c*=1./(1.+peak*.32);
-    float vignette=1.-vignette*pow(length((uv-.5)*vec2(1.,.8)),2.);
-    c=pow(max(c*vignette,vec3(0)),vec3(1./2.2));
+    vec2 vuv=(uv-.5)*vec2(1.,.8);
+    float vig=1.-vignette*dot(vuv,vuv);
+    c=pow(max(c*vig,vec3(0)),vec3(1./2.2));
     frag=vec4(c,1);
 }

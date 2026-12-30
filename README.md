@@ -9,7 +9,7 @@
 [Run it](#run) · [Controls](#controls) · [Audio response](#audio-response) · [Science and art](#science-and-art)
 </div>
 
-Bloodilizer is a desktop audiovisual experience written in [Blood 0.0.23](https://github.com/anomalyco/blood/tree/v0.0.23). It listens to system playback and turns the music into a microscopic world of deforming red cells, oxygen exchange, immune activity, and glowing vascular flow.
+Bloodilizer is a desktop audiovisual experience written in [Blood 0.0.28](https://github.com/anomalyco/blood/tree/v0.0.28). It listens to system playback and turns the music into a microscopic world of deforming red cells, oxygen exchange, immune activity, and glowing vascular flow.
 
 - **A native 3D scene.** Blood simulation with a C host for SDL2, OpenGL, fonts, and system audio capture.
 - **Music shapes the environment.** Bass, transients, tempo, and frequency bands affect forward flow, pressure, lighting, and motion.
@@ -18,7 +18,7 @@ Bloodilizer is a desktop audiovisual experience written in [Blood 0.0.23](https:
 
 ## Run
 
-Linux with Blood 0.0.23, SDL2, SDL2_ttf, GLEW, OpenGL, and PulseAudio development packages is required. PipeWire with PulseAudio compatibility is supported. The current OpenGL host uses X11 or XWayland.
+Linux with Blood 0.0.28, SDL2, SDL2_ttf, GLEW, OpenGL, and PulseAudio development packages is required. PipeWire with PulseAudio compatibility is supported. The current OpenGL host uses X11 or XWayland.
 
 ```sh
 sh run.sh
